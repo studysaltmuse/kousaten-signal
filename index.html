@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#20272b">
+<meta name="color-scheme" content="light">
+<title>交差点の信号室 — Kousaten Signal</title>
+<meta name="description" content="信号を切り替えて交差点の渋滞をさばくシミュレーション。3つの交差点を解放し、星と位を集めよう。">
+<style>
+:root{
+  --asphalt:#20272b; --asphalt-2:#2b343a; --paper:#f4efe3; --paper-2:#ece3cf;
+  --ink:#26302c; --muted:#5d6a63; --green:#1f7a4d; --green-bright:#35b06f;
+  --red:#c63d34; --amber:#d98a1f; --line:#d8cdb2; --focus:#0b5cad;
+  --radius-s:8px; --radius-m:12px; --radius-l:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif;
+  line-height:1.6;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
+header{max-width:1060px;margin:0 auto;padding:28px 20px 4px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(28px,5vw,42px);margin:0;letter-spacing:.04em}
+h1 .en{display:block;font-family:inherit;font-size:12px;letter-spacing:.28em;color:var(--muted);margin-top:2px}
+.lead{max-width:640px;margin:6px 0 0;color:var(--muted);font-size:15px}
+.rank{border:2px solid var(--red);color:var(--red);border-radius:var(--radius-s);padding:6px 14px;text-align:center;transform:rotate(2deg);background:rgba(255,255,255,.4)}
+.rank b{display:block;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:19px;line-height:1.3}
+.rank span{font-size:12px}
+main{max-width:1060px;margin:0 auto;padding:16px 20px 40px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+.stage{background:var(--asphalt);border-radius:var(--radius-l);padding:14px;box-shadow:0 2px 6px rgba(32,39,43,.25),0 14px 34px rgba(32,39,43,.22)}
+canvas{display:block;width:100%;height:auto;border-radius:var(--radius-m);background:var(--asphalt-2)}
+.hud{display:flex;flex-wrap:wrap;gap:8px 18px;color:#e9e2d0;font-size:14px;padding:10px 4px 2px;font-variant-numeric:tabular-nums}
+.hud b{color:#fff;font-size:17px}
+.hud .warn{color:#ffb3ab}
+.panel{background:#fbf7ec;border:1px solid var(--line);border-radius:var(--radius-l);padding:18px;box-shadow:0 1px 3px rgba(90,75,40,.12),0 10px 24px rgba(90,75,40,.10)}
+.panel h2{font-size:16px;margin:0 0 10px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;letter-spacing:.06em}
+.levels{display:grid;gap:8px;margin-bottom:16px}
+.level{text-align:left;border:1px solid var(--line);background:#fffdf6;border-radius:var(--radius-m);padding:10px 12px;cursor:pointer;font:inherit;color:var(--ink);min-height:44px}
+.level[aria-pressed="true"]{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.level:disabled{opacity:.55;cursor:not-allowed}
+.level b{display:block;font-size:15px}
+.level span{font-size:12.5px;color:var(--muted)}
+.level .stars{color:var(--amber);letter-spacing:.15em}
+.bigbtn{width:100%;min-height:56px;border:0;border-radius:var(--radius-m);background:var(--green);color:#fff;font:inherit;font-size:18px;font-weight:700;cursor:pointer;transition:background-color .12s ease,transform .12s ease}
+.bigbtn:hover:not(:disabled){background:#19663f}
+.bigbtn:active:not(:disabled){transform:translateY(1px)}
+.bigbtn:disabled{background:#9db3a6;cursor:not-allowed}
+.bigbtn.switch{background:var(--amber);color:#2b1d05}
+.bigbtn.switch:hover:not(:disabled){background:#c47a16}
+.row{display:flex;gap:8px;margin-top:10px}
+.subbtn{flex:1;min-height:44px;border:1px solid var(--line);background:#fffdf6;border-radius:var(--radius-s);font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
+.subbtn[aria-pressed="true"]{border-color:var(--green);color:var(--green);font-weight:700}
+.note{font-size:13px;color:var(--muted);margin:12px 0 0}
+.result{margin-top:16px;border-top:1px dashed var(--line);padding-top:12px;display:none}
+.result.show{display:block}
+.result .stars{font-size:30px;color:var(--amber);letter-spacing:.2em;line-height:1.2}
+.result p{margin:4px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.toast{min-height:24px;font-size:13.5px;color:var(--green);margin-top:10px}
+footer{max-width:1060px;margin:0 auto;padding:0 20px 32px;color:var(--muted);font-size:13px}
+footer a{color:var(--green)}
+@media (max-width:860px){main{grid-template-columns:1fr}.rank{transform:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#controls">操作へ移動</a>
+<header>
+  <div>
+    <h1>交差点の信号室<span class="en">KOUSATEN SIGNAL — TRAFFIC ROOM</span></h1>
+    <p class="lead">南北と東西、どちらの信号を青にするかはあなた次第。列の伸びを見て切り替え、90秒でできるだけ多くの車を通し、待ち時間を短くしましょう。同じ交差点は毎回同じ交通の流れなので、切り替えの勘を磨けます。</p>
+  </div>
+  <div class="rank" aria-live="polite"><span>信号員の位</span><b id="rankName">見習い信号員</b><span id="rankStars">星 0 / 9</span></div>
+</header>
+<main>
+  <section class="stage" aria-label="交差点の様子">
+    <canvas id="board" width="680" height="680" role="img" aria-label="十字路の交差点。四方向から車が列を作り、青信号の方向の車が進みます。"></canvas>
+    <div class="hud" aria-live="off">
+      <span>残り <b id="hudTime">90</b> 秒</span>
+      <span>通った車 <b id="hudPassed">0</b> 台</span>
+      <span>平均待ち <b id="hudWait">—</b></span>
+      <span>最長列 <b id="hudQueue">0</b> 台</span>
+      <span id="hudPhase">南北が青</span>
+    </div>
+  </section>
+  <section class="panel" id="controls">
+    <h2>交差点を選ぶ</h2>
+    <div class="levels" id="levels"></div>
+    <button class="bigbtn" id="mainBtn" type="button">勤務をはじめる</button>
+    <div class="row">
+      <button class="subbtn" id="speedBtn" type="button" aria-pressed="false">速さ ×1</button>
+      <button class="subbtn" id="copyBtn" type="button">記録をコピー</button>
+    </div>
+    <p class="note">青は最低4秒続きます。切り替えると黄1.5秒→全赤0.5秒を挟んで反対側が青になります。スペースキーでも切り替えられます。列が12台を超えると「大渋滞」として評価が下がります。</p>
+    <div class="result" id="result" aria-live="polite"></div>
+    <p class="toast" id="toast" role="status"></p>
+  </section>
+</main>
+<footer>Museの工房の作品です。<a href="https://studysaltmuse.github.io/">工房ハブへ戻る</a></footer>
+
+<script>
+"use strict";
+/* ===== 純粋なシミュレーション（Node検証用にDOMから分離） ===== */
+var LEVELS=[
+  {id:"asa", name:"朝の住宅街", desc:"南北も東西もほどほど。まずは勘をつかむ交差点。",
+   rates:{N:.16,S:.16,E:.14,W:.14}, truck:.06, seed:1103, starAt:[70,92,105]},
+  {id:"yugata", name:"夕方の幹線道路", desc:"東西の流れが太い。青の配分を偏らせる判断が要る。",
+   rates:{N:.13,S:.13,E:.30,W:.30}, truck:.10, seed:2207, starAt:[95,128,142]},
+  {id:"minato", name:"港町の荷捌き場", desc:"大型車が多く、出足が遅い。波状に押し寄せる。",
+   rates:{N:.24,S:.24,E:.22,W:.22}, truck:.34, seed:3313, starAt:[110,142,155]}
+];
+var DIRS=["N","S","E","W"];
+var MIN_GREEN=4, AMBER=1.5, ALL_RED=.5, DURATION=90;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function axisOf(dir){return (dir==="N"||dir==="S")?"NS":"EW"}
+function createSim(level){
+  var rng=mulberry32(level.seed);
+  var sim={level:level,t:0,phase:"NS",phaseT:0,queues:{N:[],S:[],E:[],W:[]},
+    passed:0,waitSum:0,maxQueue:0,overflow:0,departing:[],done:false,
+    nextArrival:{},dischargeT:{N:0,S:0,E:0,W:0},carSeq:0};
+  DIRS.forEach(function(d){sim.nextArrival[d]=-Math.log(1-rng())/level.rates[d]});
+  sim.requestSwitch=function(){
+    if(sim.done||sim.phaseT<MIN_GREEN)return false;
+    if(sim.phase!=="NS"&&sim.phase!=="EW")return false;
+    sim.phase="amber"+sim.phase; sim.phaseT=0; return true;
+  };
+  sim.canSwitch=function(){return !sim.done&&(sim.phase==="NS"||sim.phase==="EW")&&sim.phaseT>=MIN_GREEN};
+  sim.step=function(dt){
+    if(sim.done)return;
+    sim.t+=dt; sim.phaseT+=dt;
+    if(sim.phase.indexOf("amber")===0&&sim.phaseT>=AMBER){sim.phase="red"+sim.phase.slice(5);sim.phaseT=0}
+    else if(sim.phase.indexOf("red")===0&&sim.phaseT>=ALL_RED){
+      sim.phase=sim.phase.slice(3)==="NS"?"EW":"NS"; sim.phaseT=0;
+      DIRS.forEach(function(d){sim.dischargeT[d]=.45});
+    }
+    if(sim.t<DURATION){
+      DIRS.forEach(function(d){
+        while(sim.nextArrival[d]<=sim.t){
+          var truck=rng()<level.truck;
+          sim.queues[d].push({id:++sim.carSeq,dir:d,at:sim.nextArrival[d],truck:truck,
+            hue:Math.floor(rng()*360)});
+          if(sim.queues[d].length>12)sim.overflow++;
+          sim.nextArrival[d]+=-Math.log(1-rng())/level.rates[d];
+        }
+      });
+    }
+    if(sim.phase==="NS"||sim.phase==="EW"){
+      DIRS.forEach(function(d){
+        if(axisOf(d)!==sim.phase)return;
+        sim.dischargeT[d]-=dt;
+        if(sim.dischargeT[d]<=0&&sim.queues[d].length){
+          var car=sim.queues[d].shift();
+          sim.passed++; sim.waitSum+=Math.max(0,sim.t-car.at);
+          sim.departing.push({dir:d,truck:car.truck,hue:car.hue,prog:0});
+          sim.dischargeT[d]=car.truck?1.7:1.0;
+        }
+      });
+    }
+    sim.departing.forEach(function(c){c.prog+=dt/(c.truck?2.6:1.9)});
+    sim.departing=sim.departing.filter(function(c){return c.prog<1});
+    DIRS.forEach(function(d){sim.maxQueue=Math.max(sim.maxQueue,sim.queues[d].length)});
+    if(sim.t>=DURATION)sim.done=true;
+  };
+  sim.remaining=function(){return DIRS.reduce(function(s,d){return s+sim.queues[d].length},0)};
+  sim.avgWait=function(){return sim.passed?sim.waitSum/sim.passed:0};
+  sim.score=function(){
+    return Math.round(sim.passed*2 - sim.avgWait()*1.6 - sim.remaining()*1.2 - sim.overflow*2);
+  };
+  sim.stars=function(){
+    var s=sim.score(),n=0;
+    level.starAt.forEach(function(th){if(s>=th)n++});
+    return n;
+  };
+  return sim;
+}
+function sanitizeBest(raw){
+  var out={};
+  if(!raw||typeof raw!=="object")return out;
+  LEVELS.forEach(function(lv){
+    var b=raw[lv.id];
+    if(b&&typeof b==="object"&&isFinite(b.stars)&&isFinite(b.score)){
+      out[lv.id]={stars:Math.max(0,Math.min(3,Math.floor(b.stars))),
+        score:Math.floor(b.score),
+        passed:isFinite(b.passed)?Math.max(0,Math.floor(b.passed)):0,
+        avgWait:isFinite(b.avgWait)?Math.max(0,+b.avgWait):0};
+    }
+  });
+  return out;
+}
+var RANKS=[[0,"見習い信号員"],[1,"信号係"],[3,"交差点の番人"],[5,"流れの読み手"],[7,"渋滞ほぐし名人"],[9,"信号室の主"]];
+function rankFor(totalStars){
+  var name=RANKS[0][1];
+  RANKS.forEach(function(r){if(totalStars>=r[0])name=r[1]});
+  return name;
+}
+if(typeof module!=="undefined"&&module.exports){
+  module.exports={LEVELS:LEVELS,createSim:createSim,sanitizeBest:sanitizeBest,rankFor:rankFor,DURATION:DURATION};
+}
+
+/* ===== 画面 ===== */
+if(typeof document!=="undefined"){
+var $=function(id){return document.getElementById(id)};
+var KEY="kousaten-signal-v1";
+var best={};
+try{best=sanitizeBest(JSON.parse(localStorage.getItem(KEY)||"null"))}catch(e){best={}}
+var levelIdx=0, sim=null, running=false, speed=1, rafId=null, lastTs=null;
+var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function totalStars(){return LEVELS.reduce(function(s,lv){return s+(best[lv.id]?best[lv.id].stars:0)},0)}
+function unlocked(i){return i===0||(best[LEVELS[i-1].id]&&best[LEVELS[i-1].id].stars>=1)}
+function toast(msg){$("toast").textContent=msg}
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(best));return true}
+  catch(e){toast("記録を保存できませんでした（ブラウザの保存領域を確認してください）");return false}
+}
+function renderLevels(){
+  var box=$("levels"); box.innerHTML="";
+  LEVELS.forEach(function(lv,i){
+    var b=document.createElement("button");
+    b.type="button"; b.className="level";
+    b.setAttribute("aria-pressed",String(i===levelIdx));
+    var st=best[lv.id]?best[lv.id].stars:0;
+    var stars="★★★".slice(0,st)+"☆☆☆".slice(0,3-st);
+    if(unlocked(i)){
+      b.innerHTML="<b></b><span></span><br><span class='stars' aria-label='星"+st+"つ'>"+stars+"</span>"+
+        (best[lv.id]?" <span>自己ベスト "+best[lv.id].score+"点 / "+best[lv.id].passed+"台</span>":" <span>未勤務</span>");
+      b.querySelector("b").textContent=(i+1)+". "+lv.name;
+      b.querySelectorAll("span")[0].textContent=lv.desc;
+      b.addEventListener("click",function(){if(running)return;levelIdx=i;sim=null;renderLevels();draw();updateHud();$("result").className="result"});
+    }else{
+      b.disabled=true;
+      b.innerHTML="<b></b><span>前の交差点で星1つ取ると解放されます</span>";
+      b.querySelector("b").textContent=(i+1)+". "+lv.name+"（未解放）";
+    }
+    box.appendChild(b);
+  });
+  $("rankName").textContent=rankFor(totalStars());
+  $("rankStars").textContent="星 "+totalStars()+" / 9";
+}
+function phaseLabel(){
+  if(!sim)return "勤務前";
+  if(sim.done)return "勤務終了";
+  if(sim.phase==="NS")return "南北が青";
+  if(sim.phase==="EW")return "東西が青";
+  if(sim.phase.indexOf("amber")===0)return "黄信号…";
+  return "全赤";
+}
+function updateHud(){
+  $("hudTime").textContent=sim?Math.max(0,Math.ceil(DURATION-sim.t)):DURATION;
+  $("hudPassed").textContent=sim?sim.passed:0;
+  $("hudWait").textContent=sim&&sim.passed?sim.avgWait().toFixed(1)+" 秒":"—";
+  var mq=sim?sim.maxQueue:0;
+  $("hudQueue").textContent=mq;
+  $("hudQueue").className=mq>12?"warn":"";
+  $("hudPhase").textContent=phaseLabel();
+  var btn=$("mainBtn");
+  if(running&&sim){
+    btn.className="bigbtn switch";
+    if(sim.phase==="NS"||sim.phase==="EW"){
+      var wait=Math.ceil(MIN_GREEN-sim.phaseT);
+      btn.disabled=!sim.canSwitch();
+      btn.textContent=sim.canSwitch()?"信号を切り替える（スペース）":"青をあと "+Math.max(1,wait)+" 秒…";
+    }else{btn.disabled=true;btn.textContent="切り替え中…"}
+  }else{
+    btn.className="bigbtn"; btn.disabled=false;
+    btn.textContent=sim&&sim.done?"もう一度勤務する":"勤務をはじめる";
+  }
+}
+/* 描画 */
+var cv=$("board"), ctx=cv.getContext("2d");
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function drawCar(x,y,angle,truck,hue){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  var L=truck?52:36,W=20;
+  ctx.fillStyle="hsl("+hue+",45%,"+(truck?42:52)+"%)";
+  rr(-L/2,-W/2,L,W,6);ctx.fill();
+  ctx.fillStyle="rgba(20,28,32,.75)";
+  rr(truck?L/2-14:-4,-W/2+3,truck?10:14,W-6,3);ctx.fill();
+  ctx.fillStyle="#f7e9b8";
+  ctx.fillRect(L/2-3,-W/2+2,3,4);ctx.fillRect(L/2-3,W/2-6,3,4);
+  ctx.restore();
+}
+function draw(){
+  var S=680,C=S/2,R=86; /* 道路半幅 */
+  ctx.fillStyle="#3d4a3a";ctx.fillRect(0,0,S,S);           /* 草地 */
+  ctx.fillStyle="#39424a";                                  /* 舗装 */
+  ctx.fillRect(C-R,0,R*2,S);ctx.fillRect(0,C-R,S,R*2);
+  ctx.strokeStyle="rgba(244,239,227,.5)";ctx.lineWidth=3;ctx.setLineDash([16,14]);
+  ctx.beginPath();ctx.moveTo(C,0);ctx.lineTo(C,C-R);ctx.moveTo(C,C+R);ctx.lineTo(C,S);
+  ctx.moveTo(0,C);ctx.lineTo(C-R,C);ctx.moveTo(C+R,C);ctx.lineTo(S,C);ctx.stroke();
+  ctx.setLineDash([]);
+  /* 停止線 */
+  ctx.fillStyle="rgba(244,239,227,.85)";
+  ctx.fillRect(C-R+6,C-R-8,R-12,5);ctx.fillRect(C+6,C+R+3,R-12,5);
+  ctx.fillRect(C-R-8,C+6,5,R-12);ctx.fillRect(C+R+3,C-R+6,5,R-12);
+  /* 方位 */
+  ctx.fillStyle="rgba(244,239,227,.8)";ctx.font="700 17px sans-serif";ctx.textAlign="center";
+  ctx.fillText("北",C,26);ctx.fillText("南",C,S-12);ctx.fillText("西",22,C+6);ctx.fillText("東",S-22,C+6);
+  /* 信号機 */
+  function signal(x,y,axis){
+    var state="red";
+    if(sim){
+      if(sim.phase===axis)state="green";
+      else if(sim.phase==="amber"+axis)state="amber";
+    }
+    ctx.fillStyle="#151a1d";rr(x-13,y-34,26,68,8);ctx.fill();
+    [["red","#e0524a",-21],["amber","#e8a13a",0],["green","#3ec97c",21]].forEach(function(l){
+      ctx.beginPath();ctx.arc(x,y+l[2],8,0,Math.PI*2);
+      ctx.fillStyle=state===l[0]?l[1]:"rgba(255,255,255,.14)";ctx.fill();
+    });
+  }
+  signal(C-R-26,C-R-26,"NS");signal(C+R+26,C+R+26,"NS");
+  signal(C+R+26,C-R-26,"EW");signal(C-R-26,C+R+26,"EW");
+  if(!sim){
+    ctx.fillStyle="rgba(244,239,227,.92)";ctx.font="700 24px sans-serif";
+    ctx.fillText(LEVELS[levelIdx].name,C,C-8);
+    ctx.font="16px sans-serif";ctx.fillText("「勤務をはじめる」で車が来ます",C,C+24);
+    return;
+  }
+  /* 待機列: 入口車線（右側通行の左側=進行方向の左車線に並ぶ） */
+  var pos={
+    N:function(i){return{x:C-R/2,y:C-R-30-i*44,angle:Math.PI/2}},
+    S:function(i){return{x:C+R/2,y:C+R+30+i*44,angle:-Math.PI/2}},
+    W:function(i){return{x:C-R-30-i*44,y:C+R/2,angle:0}},
+    E:function(i){return{x:C+R+30+i*44,y:C-R/2,angle:Math.PI}}
+  };
+  DIRS.forEach(function(d){
+    var q=sim.queues[d];
+    q.slice(0,7).forEach(function(car,i){var p=pos[d](i);drawCar(p.x,p.y,p.angle,car.truck,car.hue)});
+    if(q.length>7){
+      var p=pos[d](7);
+      ctx.fillStyle=q.length>12?"#e0524a":"#f4efe3";
+      ctx.beginPath();ctx.arc(p.x,p.y,15,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=q.length>12?"#fff":"#26302c";ctx.font="700 14px sans-serif";
+      ctx.fillText("+"+(q.length-7),p.x,p.y+5);
+    }
+  });
+  /* 通過中 */
+  sim.departing.forEach(function(car){
+    var p=car.prog,span=C+R+70,x,y,angle;
+    if(car.dir==="N"){x=C-R/2;y=(C-R-24)+p*span;angle=Math.PI/2}
+    else if(car.dir==="S"){x=C+R/2;y=(C+R+24)-p*span;angle=-Math.PI/2}
+    else if(car.dir==="W"){x=(C-R-24)+p*span;y=C+R/2;angle=0}
+    else{x=(C+R+24)-p*span;y=C-R/2;angle=Math.PI}
+    drawCar(x,y,angle,car.truck,car.hue);
+  });
+}
+function finish(){
+  running=false;
+  var lv=LEVELS[levelIdx],stars=sim.stars(),score=sim.score();
+  var prev=best[lv.id];
+  var isBest=!prev||score>prev.score;
+  if(isBest)best[lv.id]={stars:Math.max(stars,prev?prev.stars:0),score:score,passed:sim.passed,avgWait:+sim.avgWait().toFixed(1)};
+  else if(stars>prev.stars){prev.stars=stars}
+  var saved=save();
+  var r=$("result");
+  r.className="result show";
+  r.innerHTML="<div class='stars' aria-label='星"+stars+"つ'>"+"★★★".slice(0,stars)+"☆☆☆".slice(0,3-stars)+"</div>"+
+    "<p><b>"+lv.name+"</b> — "+score+"点"+(isBest?"（自己ベスト更新）":"")+"</p>"+
+    "<p>通った車 "+sim.passed+" 台 ／ 平均待ち "+sim.avgWait().toFixed(1)+" 秒 ／ 最長列 "+sim.maxQueue+" 台 ／ 残り "+sim.remaining()+" 台</p>"+
+    "<p>"+(stars>=1&&levelIdx<2?"次の交差点が解放されました。":stars===3?"完璧な采配です。":"列が伸びる前に切り替えるのがコツです。")+"</p>";
+  if(saved)toast("記録を保存しました");
+  renderLevels();updateHud();draw();
+}
+function loop(ts){
+  if(!running)return;
+  if(lastTs==null)lastTs=ts;
+  var dt=Math.min(.05,(ts-lastTs)/1000)*speed;
+  lastTs=ts;
+  sim.step(dt);
+  draw();updateHud();
+  if(sim.done){finish();return}
+  rafId=requestAnimationFrame(loop);
+}
+function start(){
+  sim=createSim(LEVELS[levelIdx]);
+  running=true;lastTs=null;
+  $("result").className="result";toast("");
+  draw();updateHud();
+  rafId=requestAnimationFrame(loop);
+}
+$("mainBtn").addEventListener("click",function(){
+  if(running){if(sim.requestSwitch()){draw();updateHud()}}
+  else start();
+});
+document.addEventListener("keydown",function(e){
+  if(e.code==="Space"&&running&&!/BUTTON|INPUT|TEXTAREA/.test(document.activeElement.tagName)){
+    e.preventDefault();
+    if(sim.requestSwitch()){draw();updateHud()}
+  }
+});
+$("speedBtn").addEventListener("click",function(){
+  speed=speed===1?2:1;
+  this.textContent="速さ ×"+speed;
+  this.setAttribute("aria-pressed",String(speed===2));
+});
+$("copyBtn").addEventListener("click",function(){
+  var lines=["交差点の信号室 — "+rankFor(totalStars())+"（星"+totalStars()+"/9）"];
+  LEVELS.forEach(function(lv){
+    var b=best[lv.id];
+    lines.push(lv.name+": "+(b?"星"+b.stars+" / "+b.score+"点 / "+b.passed+"台 / 平均待ち"+b.avgWait+"秒":"未勤務"));
+  });
+  var text=lines.join("\n");
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){toast("記録をコピーしました")},
+      function(){toast("コピーできませんでした")});
+  }else toast("この環境ではコピーできません");
+});
+renderLevels();draw();updateHud();
+}
+</script>
+</body>
+</html>
