@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#20272b">
 <meta name="color-scheme" content="light">
 <title>交差点の信号室 — Kousaten Signal</title>
-<meta name="description" content="信号を切り替えて交差点の渋滞をさばくシミュレーション。3つの交差点を解放し、星と位を集めよう。">
+<meta name="description" content="信号を切り替えて交差点の渋滞をさばくシミュレーション。同じ流れをさばく自動信号と競い、3つの交差点を解放して星と位を集めよう。">
 <style>
 :root{
   --asphalt:#20272b; --asphalt-2:#2b343a; --paper:#f4efe3; --paper-2:#ece3cf;
@@ -69,7 +69,7 @@ footer a{color:var(--green)}
 <header>
   <div>
     <h1>交差点の信号室<span class="en">KOUSATEN SIGNAL — TRAFFIC ROOM</span></h1>
-    <p class="lead">南北と東西、どちらの信号を青にするかはあなた次第。列の伸びを見て切り替え、90秒でできるだけ多くの車を通し、待ち時間を短くしましょう。同じ交差点は毎回同じ交通の流れなので、切り替えの勘を磨けます。</p>
+    <p class="lead">南北と東西、どちらの信号を青にするかはあなた次第。列の伸びを見て切り替え、90秒でできるだけ多くの車を通し、待ち時間を短くしましょう。同じ交差点は毎回同じ交通の流れで、固定周期の自動信号も裏で同じ流れをさばいています。自動信号に勝てる采配を目指しましょう。</p>
   </div>
   <div class="rank" aria-live="polite"><span>信号員の位</span><b id="rankName">見習い信号員</b><span id="rankStars">星 0 / 9</span></div>
 </header>
@@ -82,6 +82,8 @@ footer a{color:var(--green)}
       <span>平均待ち <b id="hudWait">—</b></span>
       <span>最長列 <b id="hudQueue">0</b> 台</span>
       <span id="hudPhase">南北が青</span>
+      <span>列 北<b id="qN">0</b> 南<b id="qS">0</b> 東<b id="qE">0</b> 西<b id="qW">0</b></span>
+      <span>自動信号 <b id="hudAuto">0</b> 台</span>
     </div>
   </section>
   <section class="panel" id="controls">
@@ -90,9 +92,10 @@ footer a{color:var(--green)}
     <button class="bigbtn" id="mainBtn" type="button">勤務をはじめる</button>
     <div class="row">
       <button class="subbtn" id="speedBtn" type="button" aria-pressed="false">速さ ×1</button>
+      <button class="subbtn" id="pauseBtn" type="button" aria-pressed="false" disabled>一時停止</button>
       <button class="subbtn" id="copyBtn" type="button">記録をコピー</button>
     </div>
-    <p class="note">青は最低4秒続きます。切り替えると黄1.5秒→全赤0.5秒を挟んで反対側が青になります。スペースキーでも切り替えられます。列が12台を超えると「大渋滞」として評価が下がります。</p>
+    <p class="note">青は最低4秒続きます。切り替えると黄1.5秒→全赤0.5秒を挟んで反対側が青になります。スペースキーでも切り替えられます。列が12台を超えると「大渋滞」として評価が下がります。自動信号は交通量に合わせた固定周期（南北・東西の青の長さは交差点ごと）で、同じ流れを同時にさばいています。一時停止はPキーでもできます。</p>
     <div class="result" id="result" aria-live="polite"></div>
     <p class="toast" id="toast" role="status"></p>
   </section>
@@ -174,6 +177,18 @@ function createSim(level){
   };
   return sim;
 }
+/* 自動信号: 交通量に比例した固定周期。同じシードの影シミュレーションで競う */
+function autoGreen(level){
+  var ns=level.rates.N+level.rates.S, ew=level.rates.E+level.rates.W;
+  var gNS=Math.max(10,Math.min(26,Math.round(36*ns/(ns+ew))));
+  return {NS:gNS,EW:36-gNS};
+}
+function autoStep(autoSim,dt){
+  if(autoSim.phase==="NS"||autoSim.phase==="EW"){
+    if(autoSim.phaseT>=autoGreen(autoSim.level)[autoSim.phase])autoSim.requestSwitch();
+  }
+  autoSim.step(dt);
+}
 function sanitizeBest(raw){
   var out={};
   if(!raw||typeof raw!=="object")return out;
@@ -183,7 +198,9 @@ function sanitizeBest(raw){
       out[lv.id]={stars:Math.max(0,Math.min(3,Math.floor(b.stars))),
         score:Math.floor(b.score),
         passed:isFinite(b.passed)?Math.max(0,Math.floor(b.passed)):0,
-        avgWait:isFinite(b.avgWait)?Math.max(0,+b.avgWait):0};
+        avgWait:isFinite(b.avgWait)?Math.max(0,+b.avgWait):0,
+        wins:isFinite(b.wins)?Math.max(0,Math.floor(b.wins)):0,
+        plays:isFinite(b.plays)?Math.max(0,Math.floor(b.plays)):0};
     }
   });
   return out;
@@ -195,7 +212,7 @@ function rankFor(totalStars){
   return name;
 }
 if(typeof module!=="undefined"&&module.exports){
-  module.exports={LEVELS:LEVELS,createSim:createSim,sanitizeBest:sanitizeBest,rankFor:rankFor,DURATION:DURATION};
+  module.exports={LEVELS:LEVELS,createSim:createSim,autoGreen:autoGreen,autoStep:autoStep,sanitizeBest:sanitizeBest,rankFor:rankFor,DURATION:DURATION};
 }
 
 /* ===== 画面 ===== */
@@ -204,7 +221,7 @@ var $=function(id){return document.getElementById(id)};
 var KEY="kousaten-signal-v1";
 var best={};
 try{best=sanitizeBest(JSON.parse(localStorage.getItem(KEY)||"null"))}catch(e){best={}}
-var levelIdx=0, sim=null, running=false, speed=1, rafId=null, lastTs=null;
+var levelIdx=0, sim=null, autoSim=null, running=false, paused=false, speed=1, rafId=null, lastTs=null;
 var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function totalStars(){return LEVELS.reduce(function(s,lv){return s+(best[lv.id]?best[lv.id].stars:0)},0)}
@@ -218,16 +235,19 @@ function renderLevels(){
   var box=$("levels"); box.innerHTML="";
   LEVELS.forEach(function(lv,i){
     var b=document.createElement("button");
-    b.type="button"; b.className="level";
+    b.type="button"; b.className="level"; b.disabled=running;
     b.setAttribute("aria-pressed",String(i===levelIdx));
     var st=best[lv.id]?best[lv.id].stars:0;
     var stars="★★★".slice(0,st)+"☆☆☆".slice(0,3-st);
     if(unlocked(i)){
+      var ag=autoGreen(lv);
       b.innerHTML="<b></b><span></span><br><span class='stars' aria-label='星"+st+"つ'>"+stars+"</span>"+
-        (best[lv.id]?" <span>自己ベスト "+best[lv.id].score+"点 / "+best[lv.id].passed+"台</span>":" <span>未勤務</span>");
+        (best[lv.id]?" <span>自己ベスト "+best[lv.id].score+"点 / "+best[lv.id].passed+"台</span>":" <span>未勤務</span>")+
+        "<br><span>星1 "+lv.starAt[0]+"点・星2 "+lv.starAt[1]+"点・星3 "+lv.starAt[2]+"点 ／ 自動信号 南北"+ag.NS+"秒・東西"+ag.EW+"秒"+
+        (best[lv.id]&&best[lv.id].plays?" ／ 対自動 "+best[lv.id].wins+"勝/"+best[lv.id].plays+"戦":"")+"</span>";
       b.querySelector("b").textContent=(i+1)+". "+lv.name;
       b.querySelectorAll("span")[0].textContent=lv.desc;
-      b.addEventListener("click",function(){if(running)return;levelIdx=i;sim=null;renderLevels();draw();updateHud();$("result").className="result"});
+      b.addEventListener("click",function(){if(running)return;levelIdx=i;sim=null;autoSim=null;renderLevels();draw();updateHud();$("result").className="result"});
     }else{
       b.disabled=true;
       b.innerHTML="<b></b><span>前の交差点で星1つ取ると解放されます</span>";
@@ -253,14 +273,23 @@ function updateHud(){
   var mq=sim?sim.maxQueue:0;
   $("hudQueue").textContent=mq;
   $("hudQueue").className=mq>12?"warn":"";
-  $("hudPhase").textContent=phaseLabel();
+  $("hudPhase").textContent=paused?"一時停止中":phaseLabel();
+  DIRS.forEach(function(d){
+    var el=$("q"+d), n=sim?sim.queues[d].length:0;
+    el.textContent=n; el.className=n>12?"warn":"";
+  });
+  $("hudAuto").textContent=autoSim?autoSim.passed:0;
+  var pb=$("pauseBtn");
+  pb.disabled=!running;
+  pb.textContent=paused?"再開する":"一時停止";
+  pb.setAttribute("aria-pressed",String(paused));
   var btn=$("mainBtn");
   if(running&&sim){
     btn.className="bigbtn switch";
     if(sim.phase==="NS"||sim.phase==="EW"){
       var wait=Math.ceil(MIN_GREEN-sim.phaseT);
-      btn.disabled=!sim.canSwitch();
-      btn.textContent=sim.canSwitch()?"信号を切り替える（スペース）":"青をあと "+Math.max(1,wait)+" 秒…";
+      btn.disabled=paused||!sim.canSwitch();
+      btn.textContent=paused?"一時停止中":sim.canSwitch()?"信号を切り替える（スペース）":"青をあと "+Math.max(1,wait)+" 秒…";
     }else{btn.disabled=true;btn.textContent="切り替え中…"}
   }else{
     btn.className="bigbtn"; btn.disabled=false;
@@ -347,19 +376,24 @@ function draw(){
   });
 }
 function finish(){
-  running=false;
+  running=false; paused=false;
   var lv=LEVELS[levelIdx],stars=sim.stars(),score=sim.score();
+  var autoScore=autoSim?autoSim.score():0, autoPassed=autoSim?autoSim.passed:0;
+  var beatAuto=score>autoScore;
   var prev=best[lv.id];
   var isBest=!prev||score>prev.score;
-  if(isBest)best[lv.id]={stars:Math.max(stars,prev?prev.stars:0),score:score,passed:sim.passed,avgWait:+sim.avgWait().toFixed(1)};
-  else if(stars>prev.stars){prev.stars=stars}
+  var wins=(prev?prev.wins||0:0)+(beatAuto?1:0), plays=(prev?prev.plays||0:0)+1;
+  if(isBest)best[lv.id]={stars:Math.max(stars,prev?prev.stars:0),score:score,passed:sim.passed,avgWait:+sim.avgWait().toFixed(1),wins:wins,plays:plays};
+  else{prev.wins=wins;prev.plays=plays;if(stars>prev.stars)prev.stars=stars}
   var saved=save();
   var r=$("result");
   r.className="result show";
   r.innerHTML="<div class='stars' aria-label='星"+stars+"つ'>"+"★★★".slice(0,stars)+"☆☆☆".slice(0,3-stars)+"</div>"+
     "<p><b>"+lv.name+"</b> — "+score+"点"+(isBest?"（自己ベスト更新）":"")+"</p>"+
     "<p>通った車 "+sim.passed+" 台 ／ 平均待ち "+sim.avgWait().toFixed(1)+" 秒 ／ 最長列 "+sim.maxQueue+" 台 ／ 残り "+sim.remaining()+" 台</p>"+
-    "<p>"+(stars>=1&&levelIdx<2?"次の交差点が解放されました。":stars===3?"完璧な采配です。":"列が伸びる前に切り替えるのがコツです。")+"</p>";
+    "<p>自動信号は "+autoScore+"点 / "+autoPassed+"台 — "+(beatAuto?(score-autoScore)+"点差であなたの勝ちです。":score===autoScore?"同点でした。":"あと "+(autoScore-score+1)+"点で自動信号に勝てました。")+"</p>"+
+    "<p>"+(stars<3?"次の星まであと "+(lv.starAt[stars]-score)+"点（"+lv.starAt[stars]+"点）。":"星3つ、完璧な采配です。")+
+    (stars>=1&&levelIdx<LEVELS.length-1?" 次の交差点が解放されました。":"")+"</p>";
   if(saved)toast("記録を保存しました");
   renderLevels();updateHud();draw();
 }
@@ -368,14 +402,16 @@ function loop(ts){
   if(lastTs==null)lastTs=ts;
   var dt=Math.min(.05,(ts-lastTs)/1000)*speed;
   lastTs=ts;
-  sim.step(dt);
+  if(!paused){sim.step(dt);if(autoSim)autoStep(autoSim,dt)}
   draw();updateHud();
   if(sim.done){finish();return}
   rafId=requestAnimationFrame(loop);
 }
 function start(){
   sim=createSim(LEVELS[levelIdx]);
-  running=true;lastTs=null;
+  autoSim=createSim(LEVELS[levelIdx]);
+  running=true;paused=false;lastTs=null;
+  renderLevels();
   $("result").className="result";toast("");
   draw();updateHud();
   rafId=requestAnimationFrame(loop);
@@ -385,11 +421,20 @@ $("mainBtn").addEventListener("click",function(){
   else start();
 });
 document.addEventListener("keydown",function(e){
-  if(e.code==="Space"&&running&&!/BUTTON|INPUT|TEXTAREA/.test(document.activeElement.tagName)){
+  if((e.code==="KeyP")&&running&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){
+    e.preventDefault();togglePause();return;
+  }
+  if(e.code==="Space"&&!paused&&running&&!/BUTTON|INPUT|TEXTAREA/.test(document.activeElement.tagName)){
     e.preventDefault();
     if(sim.requestSwitch()){draw();updateHud()}
   }
 });
+function togglePause(){
+  if(!running)return;
+  paused=!paused; lastTs=null;
+  draw();updateHud();
+}
+$("pauseBtn").addEventListener("click",togglePause);
 $("speedBtn").addEventListener("click",function(){
   speed=speed===1?2:1;
   this.textContent="速さ ×"+speed;
@@ -399,7 +444,7 @@ $("copyBtn").addEventListener("click",function(){
   var lines=["交差点の信号室 — "+rankFor(totalStars())+"（星"+totalStars()+"/9）"];
   LEVELS.forEach(function(lv){
     var b=best[lv.id];
-    lines.push(lv.name+": "+(b?"星"+b.stars+" / "+b.score+"点 / "+b.passed+"台 / 平均待ち"+b.avgWait+"秒":"未勤務"));
+    lines.push(lv.name+": "+(b?"星"+b.stars+" / "+b.score+"点 / "+b.passed+"台 / 平均待ち"+b.avgWait+"秒"+(b.plays?" / 対自動"+b.wins+"勝"+b.plays+"戦":""):"未勤務"));
   });
   var text=lines.join("\n");
   if(navigator.clipboard&&navigator.clipboard.writeText){
