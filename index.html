@@ -20,7 +20,8 @@ body{margin:0;background:var(--paper);color:var(--ink);
   font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif;
   line-height:1.6;touch-action:manipulation}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
-.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
+.skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;background:#fff;padding:14px 16px;min-height:48px;z-index:9}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 header{max-width:1060px;margin:0 auto;padding:28px 20px 4px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
 h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(28px,5vw,42px);margin:0;letter-spacing:.04em}
 h1 .en{display:block;font-family:inherit;font-size:12px;letter-spacing:.28em;color:var(--muted);margin-top:2px}
@@ -37,7 +38,7 @@ canvas{display:block;width:100%;height:auto;border-radius:var(--radius-m);backgr
 .panel{background:#fbf7ec;border:1px solid var(--line);border-radius:var(--radius-l);padding:18px;box-shadow:0 1px 3px rgba(90,75,40,.12),0 10px 24px rgba(90,75,40,.10)}
 .panel h2{font-size:16px;margin:0 0 10px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;letter-spacing:.06em}
 .levels{display:grid;gap:8px;margin-bottom:16px}
-.level{text-align:left;border:1px solid var(--line);background:#fffdf6;border-radius:var(--radius-m);padding:10px 12px;cursor:pointer;font:inherit;color:var(--ink);min-height:44px}
+.level{text-align:left;border:1px solid var(--line);background:#fffdf6;border-radius:var(--radius-m);padding:10px 12px;cursor:pointer;font:inherit;color:var(--ink);min-height:48px}
 .level[aria-pressed="true"]{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
 .level:disabled{opacity:.55;cursor:not-allowed}
 .level b{display:block;font-size:15px}
@@ -50,7 +51,7 @@ canvas{display:block;width:100%;height:auto;border-radius:var(--radius-m);backgr
 .bigbtn.switch{background:var(--amber);color:#2b1d05}
 .bigbtn.switch:hover:not(:disabled){background:#c47a16}
 .row{display:flex;gap:8px;margin-top:10px}
-.subbtn{flex:1;min-height:44px;border:1px solid var(--line);background:#fffdf6;border-radius:var(--radius-s);font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
+.subbtn{flex:1;min-height:48px;border:1px solid var(--line);background:#fffdf6;border-radius:var(--radius-s);font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
 .subbtn[aria-pressed="true"]{border-color:var(--green);color:var(--green);font-weight:700}
 .note{font-size:13px;color:var(--muted);margin:12px 0 0}
 .result{margin-top:16px;border-top:1px dashed var(--line);padding-top:12px;display:none}
@@ -85,6 +86,7 @@ footer a{color:var(--green)}
       <span>列 北<b id="qN">0</b> 南<b id="qS">0</b> 東<b id="qE">0</b> 西<b id="qW">0</b></span>
       <span>自動信号 <b id="hudAuto">0</b> 台</span>
     </div>
+  <p class="sr-only" id="srStatus" aria-live="polite"></p>
   </section>
   <section class="panel" id="controls">
     <h2>交差点を選ぶ</h2>
@@ -195,12 +197,13 @@ function sanitizeBest(raw){
   LEVELS.forEach(function(lv){
     var b=raw[lv.id];
     if(b&&typeof b==="object"&&isFinite(b.stars)&&isFinite(b.score)){
+      var plays=isFinite(b.plays)?Math.max(0,Math.min(99999,Math.floor(b.plays))):0;
       out[lv.id]={stars:Math.max(0,Math.min(3,Math.floor(b.stars))),
-        score:Math.floor(b.score),
-        passed:isFinite(b.passed)?Math.max(0,Math.floor(b.passed)):0,
-        avgWait:isFinite(b.avgWait)?Math.max(0,+b.avgWait):0,
-        wins:isFinite(b.wins)?Math.max(0,Math.floor(b.wins)):0,
-        plays:isFinite(b.plays)?Math.max(0,Math.floor(b.plays)):0};
+        score:Math.max(-999,Math.min(999,Math.floor(b.score))),
+        passed:isFinite(b.passed)?Math.max(0,Math.min(999,Math.floor(b.passed))):0,
+        avgWait:isFinite(b.avgWait)?Math.max(0,Math.min(90,+b.avgWait)):0,
+        wins:isFinite(b.wins)?Math.max(0,Math.min(plays,Math.floor(b.wins))):0,
+        plays:plays};
     }
   });
   return out;
@@ -222,6 +225,7 @@ var KEY="kousaten-signal-v1";
 var best={};
 try{best=sanitizeBest(JSON.parse(localStorage.getItem(KEY)||"null"))}catch(e){best={}}
 var levelIdx=0, sim=null, autoSim=null, running=false, paused=false, speed=1, rafId=null, lastTs=null;
+var lastAnnounce=-10,lastPhaseAnnounced="";
 var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function totalStars(){return LEVELS.reduce(function(s,lv){return s+(best[lv.id]?best[lv.id].stars:0)},0)}
@@ -265,6 +269,16 @@ function phaseLabel(){
   if(sim.phase==="EW")return "東西が青";
   if(sim.phase.indexOf("amber")===0)return "黄信号…";
   return "全赤";
+}
+function announce(force){
+  if(!sim)return;
+  var phase=phaseLabel();
+  if(!force&&phase===lastPhaseAnnounced&&sim.t-lastAnnounce<10)return;
+  lastAnnounce=sim.t;lastPhaseAnnounced=phase;
+  var msg=phase+"。残り"+Math.max(0,Math.ceil(DURATION-sim.t))+"秒、通った車"+sim.passed+"台。列は北"+sim.queues.N.length+"台、南"+sim.queues.S.length+"台、東"+sim.queues.E.length+"台、西"+sim.queues.W.length+"台。";
+  if(sim.maxQueue>12)msg+="大渋滞が起きています。";
+  $("srStatus").textContent=msg;
+  cv.setAttribute("aria-label","十字路の交差点。"+msg);
 }
 function updateHud(){
   $("hudTime").textContent=sim?Math.max(0,Math.ceil(DURATION-sim.t)):DURATION;
@@ -324,8 +338,8 @@ function draw(){
   ctx.fillRect(C-R+6,C-R-8,R-12,5);ctx.fillRect(C+6,C+R+3,R-12,5);
   ctx.fillRect(C-R-8,C+6,5,R-12);ctx.fillRect(C+R+3,C-R+6,5,R-12);
   /* 方位 */
-  ctx.fillStyle="rgba(244,239,227,.8)";ctx.font="700 17px sans-serif";ctx.textAlign="center";
-  ctx.fillText("北",C,26);ctx.fillText("南",C,S-12);ctx.fillText("西",22,C+6);ctx.fillText("東",S-22,C+6);
+  ctx.fillStyle="rgba(244,239,227,.8)";ctx.font="700 26px sans-serif";ctx.textAlign="center";
+  ctx.fillText("北",C,34);ctx.fillText("南",C,S-16);ctx.fillText("西",30,C+9);ctx.fillText("東",S-30,C+9);
   /* 信号機 */
   function signal(x,y,axis){
     var state="red";
@@ -342,9 +356,9 @@ function draw(){
   signal(C-R-26,C-R-26,"NS");signal(C+R+26,C+R+26,"NS");
   signal(C+R+26,C-R-26,"EW");signal(C-R-26,C+R+26,"EW");
   if(!sim){
-    ctx.fillStyle="rgba(244,239,227,.92)";ctx.font="700 24px sans-serif";
+    ctx.fillStyle="rgba(244,239,227,.92)";ctx.font="700 32px sans-serif";
     ctx.fillText(LEVELS[levelIdx].name,C,C-8);
-    ctx.font="16px sans-serif";ctx.fillText("「勤務をはじめる」で車が来ます",C,C+24);
+    ctx.font="21px sans-serif";ctx.fillText("「勤務をはじめる」で車が来ます",C,C+30);
     return;
   }
   /* 待機列: 入口車線（右側通行の左側=進行方向の左車線に並ぶ） */
@@ -360,9 +374,9 @@ function draw(){
     if(q.length>7){
       var p=pos[d](7);
       ctx.fillStyle=q.length>12?"#e0524a":"#f4efe3";
-      ctx.beginPath();ctx.arc(p.x,p.y,15,0,Math.PI*2);ctx.fill();
-      ctx.fillStyle=q.length>12?"#fff":"#26302c";ctx.font="700 14px sans-serif";
-      ctx.fillText("+"+(q.length-7),p.x,p.y+5);
+      ctx.beginPath();ctx.arc(p.x,p.y,21,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=q.length>12?"#fff":"#26302c";ctx.font="700 20px sans-serif";
+      ctx.fillText("+"+(q.length-7),p.x,p.y+7);
     }
   });
   /* 通過中 */
@@ -395,14 +409,17 @@ function finish(){
     "<p>"+(stars<3?"次の星まであと "+(lv.starAt[stars]-score)+"点（"+lv.starAt[stars]+"点）。":"星3つ、完璧な采配です。")+
     (stars>=1&&levelIdx<LEVELS.length-1?" 次の交差点が解放されました。":"")+"</p>";
   if(saved)toast("記録を保存しました");
+  announce(true);
   renderLevels();updateHud();draw();
 }
 function loop(ts){
-  if(!running)return;
+  if(!running||paused)return; /* 一時停止中は再描画しない */
   if(lastTs==null)lastTs=ts;
-  var dt=Math.min(.05,(ts-lastTs)/1000)*speed;
+  var raw=(ts-lastTs)/1000;
+  if(reduced&&raw<.2){rafId=requestAnimationFrame(loop);return} /* 動きを減らす設定では200ms刻みで進める */
+  var dt=Math.min(reduced?.25:.05,raw)*speed;
   lastTs=ts;
-  if(!paused){sim.step(dt);if(autoSim)autoStep(autoSim,dt)}
+  sim.step(dt);if(autoSim)autoStep(autoSim,dt);announce(false);
   draw();updateHud();
   if(sim.done){finish();return}
   rafId=requestAnimationFrame(loop);
@@ -410,7 +427,7 @@ function loop(ts){
 function start(){
   sim=createSim(LEVELS[levelIdx]);
   autoSim=createSim(LEVELS[levelIdx]);
-  running=true;paused=false;lastTs=null;
+  running=true;paused=false;lastTs=null;lastAnnounce=-10;lastPhaseAnnounced="";
   renderLevels();
   $("result").className="result";toast("");
   draw();updateHud();
@@ -421,10 +438,10 @@ $("mainBtn").addEventListener("click",function(){
   else start();
 });
 document.addEventListener("keydown",function(e){
-  if((e.code==="KeyP")&&running&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){
+  if((e.code==="KeyP")&&running&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.isContentEditable){
     e.preventDefault();togglePause();return;
   }
-  if(e.code==="Space"&&!paused&&running&&!/BUTTON|INPUT|TEXTAREA/.test(document.activeElement.tagName)){
+  if(e.code==="Space"&&!paused&&running&&!/BUTTON|INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.isContentEditable){
     e.preventDefault();
     if(sim.requestSwitch()){draw();updateHud()}
   }
@@ -432,6 +449,8 @@ document.addEventListener("keydown",function(e){
 function togglePause(){
   if(!running)return;
   paused=!paused; lastTs=null;
+  if(paused){if(rafId)cancelAnimationFrame(rafId);rafId=null;$("srStatus").textContent="一時停止中です。"}
+  else rafId=requestAnimationFrame(loop);
   draw();updateHud();
 }
 $("pauseBtn").addEventListener("click",togglePause);
